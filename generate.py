@@ -1,113 +1,212 @@
+import csv
+import html
+import io
 import json
 import os
-from datetime import datetime
-import pandas as pd
+import urllib.request
 
-os.makedirs("docs", exist_ok=True)
-today_str = datetime.now().strftime("%A, %d %B %Y")
+SHEET_CSV_URL = (
+    "https://docs.google.com/spreadsheets/d/e/"
+    "2PACX-1vRJF95SAxatZceQBt9dAOmngR1AE0tJZX_BTtEZ7rkZ__XhCwtZXiNAWQsPNZDUydxyhyok8wgpET3P/"
+    "pub?output=csv"
+)
+DEFAULT_PIN = "1234"
 
-SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRJF95SAxatZceQBt9dAOmngR1AE0tJZX_BTtEZ7rkZ__XhCwtZXiNAWQsPNZDUydxyhyok8wgpET3P/pub?output=csv"
-df = pd.read_csv(SHEET_CSV_URL)
 
-branch_map = {
-    "red": ("Umar Plaza", "#8b261d"),
-    "green": ("Kabir Colony", "#4d7c2c"),
-    "black": ("IT Palm Court", "#111111"),
-}
+def fetch_rows(url: str) -> list[dict[str, str]]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; TimetableBuilder/1.0)",
+            "Accept": "text/csv,text/plain,*/*",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read().decode("utf-8-sig", errors="replace")
 
-data = {}
-for _, row in df.iterrows():
-    pin = str(row["pin"]).strip().upper()
-    branch_key = str(row["branch"]).strip().lower()
-    branch_name, color = branch_map.get(branch_key, ("Branch", "#1e293b"))
-    classes = str(row["content"]).replace("\\n", "<br>").replace("\n", "<br>")
+    reader = csv.DictReader(io.StringIO(raw))
+    rows: list[dict[str, str]] = []
+    for record in reader:
+        cleaned = {
+            (k or "").replace("\ufeff", "").strip().lower(): (v or "").strip()
+            for k, v in record.items()
+            if k is not None
+        }
+        if any(cleaned.values()):
+            rows.append(cleaned)
+    return rows
 
-    data[pin] = {
-        "batch": str(row["batch"]).strip(),
-        "branch": branch_name,
-        "color": color,
-        "content": classes,
-    }
 
-json_data = json.dumps(data, ensure_ascii=False)
+def build_html(rows: list[dict[str, str]], error_msg: str = "") -> str:
+    payload = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
+    safe_error = html.escape(error_msg)
 
-html = f"""<!DOCTYPE html>
+    return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Duty Society Timetable</title>
-<style>
-  body {{ font-family: Arial, sans-serif; background: #f1f5f9; margin: 0; padding: 16px; display: flex; justify-content: center; align-items: center; min-height: 92vh; }}
-  .card {{ background: #fff; width: 100%; max-width: 420px; border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,0.08); overflow: hidden; text-align: center; }}
-  .top {{ background: #0f172a; color: #fff; padding: 18px; }}
-  .top h2 {{ margin: 0; font-size: 22px; }}
-  .top p {{ margin: 6px 0 0; font-size: 13px; opacity: 0.9; }}
-  .body {{ padding: 22px 18px; }}
-  input {{ width: 80%; padding: 11px; font-size: 16px; border: 1.5px solid #cbd5e1; border-radius: 8px; text-align: center; margin-top: 8px; text-transform: uppercase; }}
-  button {{ margin-top: 12px; padding: 11px 28px; font-size: 15px; background: #0f172a; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }}
-  .back-btn {{ background: #64748b; margin-top: 16px; padding: 8px 18px; font-size: 13px; }}
-  .err {{ color: #dc2626; font-size: 13px; margin-top: 8px; display: none; }}
-  .schedule {{ font-size: 17px; font-weight: bold; line-height: 1.9; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-top: 12px; }}
-  .date {{ font-size: 14px; font-weight: bold; color: #475569; }}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duty Timetable Dashboard</title>
+  <style>
+    :root {{
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f87171;
+    }}
+    * {{ box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
+    body {{ margin: 0; background: var(--bg); color: var(--text); padding: 24px; }}
+    .box {{ max-width: 1080px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 14px; }}
+    .row {{ display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }}
+    input, select, button {{ padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); font-size: 14px; }}
+    input, select {{ background: #0f172a; color: var(--text); min-width: 180px; }}
+    button {{ background: var(--accent); color: #0f172a; font-weight: 700; cursor: pointer; border: none; }}
+    button.secondary {{ background: transparent; color: var(--text); border: 1px solid var(--border); }}
+    .table-wrap {{ overflow-x: auto; margin-top: 18px; }}
+    table {{ width: 100%; border-collapse: collapse; }}
+    th, td {{ border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: left; font-size: 14px; white-space: nowrap; }}
+    th {{ color: var(--accent); position: sticky; top: 0; background: var(--card); }}
+    .hidden {{ display: none; }}
+    .err {{ color: var(--danger); margin-top: 10px; font-size: 14px; }}
+    .meta {{ color: var(--muted); font-size: 13px; margin-top: 8px; }}
+  </style>
 </head>
 <body>
-  <div class="card" id="login">
-    <div class="top">
-      <h2>Duty Society Coaching</h2>
-      <p>Daily Class Timetable</p>
+  <div class="box" id="lockBox">
+    <h2 style="margin-top:0;">Timetable Access</h2>
+    <p class="meta">Master PIN ya apna batch/row PIN daalein.</p>
+    <div class="row">
+      <input id="pinInput" type="password" placeholder="Enter PIN" onkeydown="if(event.key==='Enter')unlock()" />
+      <button onclick="unlock()">Unlock</button>
     </div>
-    <div class="body">
-      <p style="margin:0;color:#334155;font-weight:bold;">Apna Batch PIN Dalein</p>
-      <input type="text" id="pinInput" placeholder="Example: 10R606">
-      <br>
-      <button onclick="openSchedule()">View Timetable</button>
-      <div class="err" id="err">Galat PIN hai! Dobara check karein.</div>
-    </div>
+    <div class="err" id="errMsg"></div>
+    {f'<div class="err">Sheet Warning: {safe_error}</div>' if safe_error else ''}
   </div>
 
-  <div class="card" id="dash" style="display:none;">
-    <div class="top" id="dashTop">
-      <h2 id="batchTitle"></h2>
-      <p id="branchTitle"></p>
+  <div class="box hidden" id="appBox">
+    <div class="row" style="justify-content:space-between;">
+      <h2 style="margin:0;">Duty Timetable</h2>
+      <div class="row">
+        <select id="branchFilter" onchange="renderTable()">
+          <option value="">All Branches</option>
+        </select>
+        <input id="searchInput" type="text" placeholder="Search batch / faculty / time..." oninput="renderTable()" />
+        <button class="secondary" onclick="lockApp()">Lock</button>
+      </div>
     </div>
-    <div class="body">
-      <div class="date">{today_str}</div>
-      <div class="schedule" id="scheduleContent"></div>
-      <button class="back-btn" onclick="goBack()">Dusra Batch Check Karein</button>
+    <div class="meta" id="countMeta"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr id="theadRow"></tr></thead>
+        <tbody id="tbodyRows"></tbody>
+      </table>
     </div>
   </div>
 
   <script>
-    const SCHEDULES = {json_data};
+    const DATA = {payload};
+    const MASTER_PIN = "{DEFAULT_PIN}";
+    let activePin = "";
 
-    function openSchedule() {{
-      const pin = document.getElementById('pinInput').value.trim().toUpperCase();
-      if (SCHEDULES[pin]) {{
-        const info = SCHEDULES[pin];
-        document.getElementById('dashTop').style.background = info.color;
-        document.getElementById('batchTitle').innerText = info.batch;
-        document.getElementById('branchTitle').innerText = info.branch;
-        document.getElementById('scheduleContent').innerHTML = info.content;
-        document.getElementById('login').style.display = 'none';
-        document.getElementById('dash').style.display = 'block';
-        document.getElementById('err').style.display = 'none';
+    function unlock() {{
+      const pin = document.getElementById("pinInput").value.trim();
+      const hasRowPin = pin !== "" && DATA.some(r => (r.pin || "").trim() === pin);
+      if (pin === MASTER_PIN || hasRowPin) {{
+        activePin = pin;
+        document.getElementById("errMsg").textContent = "";
+        document.getElementById("lockBox").classList.add("hidden");
+        document.getElementById("appBox").classList.remove("hidden");
+        populateBranches();
+        renderTable();
       }} else {{
-        document.getElementById('err').style.display = 'block';
+        document.getElementById("errMsg").textContent = "Galat PIN. Dobara try karein.";
       }}
     }}
 
-    function goBack() {{
-      document.getElementById('dash').style.display = 'none';
-      document.getElementById('login').style.display = 'block';
-      document.getElementById('pinInput').value = '';
+    function lockApp() {{
+      activePin = "";
+      document.getElementById("pinInput").value = "";
+      document.getElementById("appBox").classList.add("hidden");
+      document.getElementById("lockBox").classList.remove("hidden");
+    }}
+
+    function populateBranches() {{
+      const select = document.getElementById("branchFilter");
+      const branches = [...new Set(
+        DATA.map(r => (r.branch || "").trim()).filter(Boolean)
+      )].sort();
+      select.innerHTML = '<option value="">All Branches</option>' +
+        branches.map(b => `<option value="${{escapeHtml(b)}}">${{escapeHtml(b)}}</option>`).join("");
+    }}
+
+    function escapeHtml(val) {{
+      return String(val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }}
+
+    function getVisibleRows() {{
+      const branch = document.getElementById("branchFilter").value;
+      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+
+      return DATA.filter(r => {{
+        const rowPin = (r.pin || "").trim();
+        const pinOk = activePin === MASTER_PIN || rowPin === activePin;
+        const rowBranch = (r.branch || "").trim();
+        const branchOk = !branch || rowBranch === branch;
+        const textOk = !q || Object.entries(r).some(([k, v]) =>
+          k !== "pin" && String(v).toLowerCase().includes(q)
+        );
+        return pinOk && branchOk && textOk;
+      }});
+    }}
+
+    function renderTable() {{
+      const visible = getVisibleRows();
+      const baseCols = (visible[0] ? Object.keys(visible[0]) : (DATA[0] ? Object.keys(DATA[0]) : ["status"]))
+        .filter(c => c !== "pin");
+      const cols = baseCols.length ? baseCols : ["status"];
+
+      document.getElementById("theadRow").innerHTML =
+        cols.map(c => `<th>${{escapeHtml(c.toUpperCase())}}</th>`).join("");
+
+      document.getElementById("tbodyRows").innerHTML = visible.length
+        ? visible.map(r => `<tr>${{cols.map(c => `<td>${{escapeHtml(r[c] || "")}}</td>`).join("")}}</tr>`).join("")
+        : `<tr><td colspan="${{cols.length}}">No matching records</td></tr>`;
+
+      document.getElementById("countMeta").textContent = `Showing ${{visible.length}} record(s)`;
     }}
   </script>
 </body>
-</html>"""
+</html>
+"""
 
-with open("docs/index.html", "w", encoding="utf-8") as f:
-    f.write(html)
 
-print("Single-URL dashboard generated: docs/index.html")
+def main() -> None:
+    os.makedirs("docs", exist_ok=True)
+    nojekyll_path = os.path.join("docs", ".nojekyll")
+    if not os.path.exists(nojekyll_path):
+        with open(nojekyll_path, "w", encoding="utf-8"):
+            pass
+
+    error_msg = ""
+    try:
+        rows = fetch_rows(SHEET_CSV_URL)
+        if not rows:
+            error_msg = "Sheet CSV empty hai ya headers match nahi hue."
+    except Exception as exc:
+        rows = []
+        error_msg = str(exc)
+
+    html_content = build_html(rows, error_msg=error_msg)
+    with open(os.path.join("docs", "index.html"), "w", encoding="utf-8") as f:
+        f.write(html_content)
+
+
+if __name__ == "__main__":
+    main()
