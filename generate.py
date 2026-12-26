@@ -125,7 +125,7 @@ def build_html(rows: list[dict[str, str]], error_msg: str = "") -> str:
           <option value="">All Branches</option>
         </select>
         <input id="searchInput" type="text" placeholder="Search batch / faculty / time..." oninput="renderTable()" />
-        <button type="button" class="wa-btn" onclick="sendVisibleToWhatsApp()">Send on WhatsApp</button>
+        <button type="button" class="wa-btn" id="waShareBtn" onclick="sendVisibleToWhatsApp()">Send Image on WhatsApp</button>
         <button type="button" class="secondary" onclick="lockApp()">Lock</button>
       </div>
     </div>
@@ -142,6 +142,8 @@ def build_html(rows: list[dict[str, str]], error_msg: str = "") -> str:
     const DATA = {payload};
     const MASTER_PIN = "{DEFAULT_PIN}";
     const DEFAULT_WA_PHONE = "{DEFAULT_WA_PHONE}".replace(/\\D/g, "");
+    const MONOGRAM = "{safe_monogram}";
+    const TITLE = "{safe_title}";
     let activePin = "";
 
     function unlock() {{
@@ -215,33 +217,172 @@ def build_html(rows: list[dict[str, str]], error_msg: str = "") -> str:
       document.getElementById("countMeta").textContent = `Showing ${{visible.length}} record(s)`;
     }}
 
-    function formatVisibleTimetableText() {{
-      const rows = getVisibleRows();
-      if (!rows.length) return "Duty Timetable: No records found.";
-
-      const cols = Object.keys(rows[0]).filter(c => !["pin", "phone", "whatsapp", "mobile"].includes(c));
-      const lines = rows.map((r, i) => {{
-        const details = cols.map(c => `${{c.toUpperCase()}}: ${{r[c] || ""}}`).join(" | ");
-        return `${{i + 1}}. ${{details}}`;
-      }});
-
-      const raw = [`Duty Timetable (${{activePin}})`, ...lines].join("\\n");
-      return raw.slice(0, 1500);
+    function fitText(ctx, text, maxWidth) {{
+      let s = String(text ?? "");
+      if (ctx.measureText(s).width <= maxWidth) return s;
+      while (s.length > 1 && ctx.measureText(s + "…").width > maxWidth) {{
+        s = s.slice(0, -1);
+      }}
+      return s + "…";
     }}
 
-    function sendVisibleToWhatsApp() {{
-      const msg = encodeURIComponent(formatVisibleTimetableText());
-      const url = DEFAULT_WA_PHONE
-        ? `https://wa.me/${{DEFAULT_WA_PHONE}}?text=${{msg}}`
-        : `https://wa.me/?text=${{msg}}`;
+    async function renderTimetableBlob() {{
+      const rows = getVisibleRows();
+      const cols = (rows[0] ? Object.keys(rows[0]) : (DATA[0] ? Object.keys(DATA[0]) : ["status"]))
+        .filter(c => !["pin", "phone", "whatsapp", "mobile"].includes(c));
+      const activeCols = cols.length ? cols : ["status"];
 
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const branch = document.getElementById("branchFilter").value || "All Branches";
+      const q = (document.getElementById("searchInput").value || "").trim();
+      const nowText = new Date().toLocaleString("en-IN", {{ dateStyle: "medium", timeStyle: "short" }});
+
+      const pad = 36;
+      const headerH = 120;
+      const colHeaderH = 46;
+      const rowH = 42;
+      const footerH = 44;
+      const visibleCount = Math.max(rows.length, 1);
+
+      const colW = 210;
+      const tableW = Math.max(760, activeCols.length * colW);
+      const width = tableW + pad * 2;
+      const height = pad + headerH + colHeaderH + visibleCount * rowH + footerH + pad;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+
+      // Background
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, width, height);
+
+      // Card container
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(pad - 8, pad - 8, width - (pad - 8) * 2, height - (pad - 8) * 2, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      // Monogram badge
+      const grad = ctx.createLinearGradient(pad, pad, pad + 56, pad + 56);
+      grad.addColorStop(0, "#38bdf8");
+      grad.addColorStop(1, "#0284c7");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, 56, 56, 14);
+      ctx.fill();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(MONOGRAM, pad + 28, pad + 29);
+
+      // Title & subtitle
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "700 28px system-ui, sans-serif";
+      ctx.fillText(TITLE, pad + 72, pad + 22);
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 15px system-ui, sans-serif";
+      const sub = `PIN: ${{activePin || "-"}}  •  Branch: ${{branch}}${{q ? "  •  Search: " + q : ""}}  •  ${{rows.length}} row(s)`;
+      ctx.fillText(fitText(ctx, sub, width - pad * 2 - 80), pad + 72, pad + 52);
+
+      const tableTop = pad + headerH;
+
+      // Table header row
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pad, tableTop, tableW, colHeaderH);
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "700 14px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      activeCols.forEach((c, idx) => {{
+        const x = pad + idx * colW + 14;
+        ctx.fillText(fitText(ctx, c.toUpperCase(), colW - 24), x, tableTop + colHeaderH / 2);
+      }});
+
+      // Data rows
+      if (!rows.length) {{
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "500 16px system-ui, sans-serif";
+        ctx.fillText("No matching records", pad + 14, tableTop + colHeaderH + rowH / 2);
+      }} else {{
+        rows.forEach((r, rIdx) => {{
+          const y = tableTop + colHeaderH + rIdx * rowH;
+          if (rIdx % 2 === 1) {{
+            ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+            ctx.fillRect(pad, y, tableW, rowH);
+          }}
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(pad, y + rowH);
+          ctx.lineTo(pad + tableW, y + rowH);
+          ctx.stroke();
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "500 15px system-ui, sans-serif";
+          activeCols.forEach((c, cIdx) => {{
+            const x = pad + cIdx * colW + 14;
+            ctx.fillText(fitText(ctx, r[c] || "", colW - 24), x, y + rowH / 2);
+          }});
+        }});
+      }}
+
+      // Footer
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "400 13px system-ui, sans-serif";
+      ctx.fillText(`Generated: ${{nowText}}`, pad, height - pad - 10);
+
+      return await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    }}
+
+    async function sendVisibleToWhatsApp() {{
+      const btn = document.getElementById("waShareBtn");
+      const oldLabel = btn.textContent;
+      btn.textContent = "Preparing Image...";
+      btn.disabled = true;
+
+      try {{
+        const blob = await renderTimetableBlob();
+        if (!blob) throw new Error("Image render failed");
+
+        const file = new File([blob], "duty-timetable.png", {{ type: "image/png" }});
+        const caption = `${{TITLE}} (PIN: ${{activePin || "-"}})`;
+
+        if (navigator.canShare && navigator.canShare({{ files: [file] }})) {{
+          await navigator.share({{
+            title: TITLE,
+            text: caption,
+            files: [file]
+          }});
+          return;
+        }}
+
+        // Fallback for desktop browsers: download PNG + open WhatsApp chat
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = dlUrl;
+        a.download = "duty-timetable.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 4000);
+
+        const waUrl = DEFAULT_WA_PHONE
+          ? `https://wa.me/${{DEFAULT_WA_PHONE}}?text=${{encodeURIComponent(caption)}}`
+          : `https://wa.me/?text=${{encodeURIComponent(caption)}}`;
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+      }} catch (err) {{
+        alert("Image share nahi ho paaya: " + (err && err.message ? err.message : err));
+      }} finally {{
+        btn.textContent = oldLabel;
+        btn.disabled = false;
+      }}
     }}
   </script>
 </body>
