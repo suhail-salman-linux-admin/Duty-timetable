@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duty Timetable Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .box { max-width: 1080px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 14px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, button { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); font-size: 14px; }
+    input, select { background: #0f172a; color: var(--text); min-width: 180px; }
+    button { background: var(--accent); color: #0f172a; font-weight: 700; cursor: pointer; border: none; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .table-wrap { overflow-x: auto; margin-top: 18px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: left; font-size: 14px; white-space: nowrap; }
+    th { color: var(--accent); position: sticky; top: 0; background: var(--card); }
+    .hidden { display: none; }
+    .err { color: var(--danger); margin-top: 10px; font-size: 14px; }
+    .meta { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="box" id="lockBox">
+    <h2 style="margin-top:0;">Timetable Access</h2>
+    <p class="meta">Master PIN ya apna batch/row PIN daalein.</p>
+    <div class="row">
+      <input id="pinInput" type="password" placeholder="Enter PIN" onkeydown="if(event.key==='Enter')unlock()" />
+      <button onclick="unlock()">Unlock</button>
+    </div>
+    <div class="err" id="errMsg"></div>
+    
+  </div>
+
+  <div class="box hidden" id="appBox">
+    <div class="row" style="justify-content:space-between;">
+      <h2 style="margin:0;">Duty Timetable</h2>
+      <div class="row">
+        <select id="branchFilter" onchange="renderTable()">
+          <option value="">All Branches</option>
+        </select>
+        <input id="searchInput" type="text" placeholder="Search batch / faculty / time..." oninput="renderTable()" />
+        <button class="secondary" onclick="lockApp()">Lock</button>
+      </div>
+    </div>
+    <div class="meta" id="countMeta"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr id="theadRow"></tr></thead>
+        <tbody id="tbodyRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const DATA = [{"batch": "BA - LLB", "pin": "BALLB1", "branch": "red", "content": "6-7 Constitution (N)\n\n7-8 Reasoning (As)"}, {"batch": "Dropper", "pin": "DRP101", "branch": "red", "content": "8-9:30 Phy (N)\n\n9:30-11 Chem (Er.K)\n\n11-12:30 Math (R)"}, {"batch": "Dropper Evng", "pin": "DRP202", "branch": "green", "content": "4-5 Phy (N)\n\n5-6 M/B (R/W)\n\n6-7 Chem (Er.K)"}, {"batch": "12th - SFS", "pin": "12SFS1", "branch": "red", "content": "8-9:30 Chem (Er.K)\n\n9:30-11 Bio (S)"}, {"batch": "12th - R", "pin": "12R101", "branch": "red", "content": "5-6 Chem (Er.K)\n\n6-7 Phy (N)\n\n7-8 Math (R)"}, {"batch": "11th - R", "pin": "11R101", "branch": "red", "content": "4-5 Chem (Er.K)\n\n5-6 Phy (N)\n\n6-7 Math (Z)"}, {"batch": "11th - E1", "pin": "1.10E+102", "branch": "red", "content": "SUSPENDED"}, {"batch": "11th - E2", "pin": "1.10E+203", "branch": "green", "content": "4-5 Phy (Sb)\n\n5-6 Bio (S)\n\n6-7 Chem (I)"}, {"batch": "11th-E3/Online", "pin": "1.10E+304", "branch": "red", "content": "4-5 Bio (S)\n\n5-6 Phy (Sb)"}, {"batch": "Parwaaz", "pin": "PRW101", "branch": "black", "content": "4-5 Math (Q)\n\n5-6 Geography (A)"}, {"batch": "10th - R1", "pin": "10R101", "branch": "red", "content": "4-5 Math (Z)"}, {"batch": "10th - R2", "pin": "10R202", "branch": "green", "content": "5-6 Chem (I)\n\n6-7 Eng (Sm)"}, {"batch": "10th - R3 & 5", "pin": "10R305", "branch": "red", "content": "6-7 Phy (Sb)"}, {"batch": "10th - R4", "pin": "10R404", "branch": "black", "content": "6-7 SST (A)\n\n7-8 Bio (S)"}, {"batch": "10th - R6", "pin": "10R606", "branch": "green", "content": "4-5 Chem (I)\n\n5-6 Math (Z)\n\n6-7 Bio (S)"}, {"batch": "10th - R7", "pin": "10R707", "branch": "red", "content": "6-7 Math (Q)"}, {"batch": "9th - R1", "pin": "9R101", "branch": "red", "content": "SUSPENDED"}, {"batch": "9th - R2", "pin": "9R202", "branch": "green", "content": "SUSPENDED"}, {"batch": "9th - R3", "pin": "9R303", "branch": "black", "content": "SUSPENDED"}, {"batch": "9th E4", "pin": "9E404", "branch": "red", "content": "6-7 Phy (R)\n\n7-8 Bio (Mt)"}, {"batch": "9th E3", "pin": "9.00E+303", "branch": "black", "content": "5-6 Math (Q)\n\n6-7 SST (H)"}, {"batch": "7th - R1", "pin": "7R101", "branch": "green", "content": "SUSPENDED"}, {"batch": "6th-E1/Online", "pin": "6.00E+101", "branch": "green", "content": "4-5 Math (M)\n\n5-6 Sci (Mt)"}, {"batch": "6th - E2", "pin": "6.00E+202", "branch": "red", "content": "4-5 Hindi (St)\n\n5-6 Math (M)"}, {"batch": "9th - E1", "pin": "9.00E+101", "branch": "red", "content": "4-5:30 Test"}, {"batch": "9th - E2", "pin": "9.00E+202", "branch": "green", "content": "4:30-6 Test"}, {"batch": "9th - E - Online", "pin": "9EO101", "branch": "green", "content": "6:10-7:10 Eng (U)\n\n7:10-8 Phy (R)"}];
+    const MASTER_PIN = "1234";
+    let activePin = "";
+
+    function unlock() {
+      const pin = document.getElementById("pinInput").value.trim();
+      const hasRowPin = pin !== "" && DATA.some(r => (r.pin || "").trim() === pin);
+      if (pin === MASTER_PIN || hasRowPin) {
+        activePin = pin;
+        document.getElementById("errMsg").textContent = "";
+        document.getElementById("lockBox").classList.add("hidden");
+        document.getElementById("appBox").classList.remove("hidden");
+        populateBranches();
+        renderTable();
+      } else {
+        document.getElementById("errMsg").textContent = "Galat PIN. Dobara try karein.";
+      }
+    }
+
+    function lockApp() {
+      activePin = "";
+      document.getElementById("pinInput").value = "";
+      document.getElementById("appBox").classList.add("hidden");
+      document.getElementById("lockBox").classList.remove("hidden");
+    }
+
+    function populateBranches() {
+      const select = document.getElementById("branchFilter");
+      const branches = [...new Set(
+        DATA.map(r => (r.branch || "").trim()).filter(Boolean)
+      )].sort();
+      select.innerHTML = '<option value="">All Branches</option>' +
+        branches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
+    }
+
+    function escapeHtml(val) {
+      return String(val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function getVisibleRows() {
+      const branch = document.getElementById("branchFilter").value;
+      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+
+      return DATA.filter(r => {
+        const rowPin = (r.pin || "").trim();
+        const pinOk = activePin === MASTER_PIN || rowPin === activePin;
+        const rowBranch = (r.branch || "").trim();
+        const branchOk = !branch || rowBranch === branch;
+        const textOk = !q || Object.entries(r).some(([k, v]) =>
+          k !== "pin" && String(v).toLowerCase().includes(q)
+        );
+        return pinOk && branchOk && textOk;
+      });
+    }
+
+    function renderTable() {
+      const visible = getVisibleRows();
+      const baseCols = (visible[0] ? Object.keys(visible[0]) : (DATA[0] ? Object.keys(DATA[0]) : ["status"]))
+        .filter(c => c !== "pin");
+      const cols = baseCols.length ? baseCols : ["status"];
+
+      document.getElementById("theadRow").innerHTML =
+        cols.map(c => `<th>${escapeHtml(c.toUpperCase())}</th>`).join("");
+
+      document.getElementById("tbodyRows").innerHTML = visible.length
+        ? visible.map(r => `<tr>${cols.map(c => `<td>${escapeHtml(r[c] || "")}</td>`).join("")}</tr>`).join("")
+        : `<tr><td colspan="${cols.length}">No matching records</td></tr>`;
+
+      document.getElementById("countMeta").textContent = `Showing ${visible.length} record(s)`;
+    }
+  </script>
+</body>
+</html>
