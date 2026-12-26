@@ -76,7 +76,7 @@
           <option value="">All Branches</option>
         </select>
         <input id="searchInput" type="text" placeholder="Search batch / faculty / time..." oninput="renderTable()" />
-        <button type="button" class="wa-btn" onclick="sendVisibleToWhatsApp()">Send on WhatsApp</button>
+        <button type="button" class="wa-btn" id="waShareBtn" onclick="sendVisibleToWhatsApp()">Send Image on WhatsApp</button>
         <button type="button" class="secondary" onclick="lockApp()">Lock</button>
       </div>
     </div>
@@ -93,6 +93,8 @@
     const DATA = [{"batch": "BA - LLB", "pin": "BALLB1", "branch": "red", "content": "6-7 Constitution (N)\n\n7-8 Reasoning (As)"}, {"batch": "Dropper", "pin": "DRP101", "branch": "red", "content": "8-9:30 Phy (N)\n\n9:30-11 Chem (Er.K)\n\n11-12:30 Math (R)"}, {"batch": "Dropper Evng", "pin": "DRP202", "branch": "green", "content": "4-5 Phy (N)\n\n5-6 M/B (R/W)\n\n6-7 Chem (Er.K)"}, {"batch": "12th - SFS", "pin": "12SFS1", "branch": "red", "content": "8-9:30 Chem (Er.K)\n\n9:30-11 Bio (S)"}, {"batch": "12th - R", "pin": "12R101", "branch": "red", "content": "5-6 Chem (Er.K)\n\n6-7 Phy (N)\n\n7-8 Math (R)"}, {"batch": "11th - R", "pin": "11R101", "branch": "red", "content": "4-5 Chem (Er.K)\n\n5-6 Phy (N)\n\n6-7 Math (Z)"}, {"batch": "11th - E1", "pin": "1.10E+102", "branch": "red", "content": "SUSPENDED"}, {"batch": "11th - E2", "pin": "1.10E+203", "branch": "green", "content": "4-5 Phy (Sb)\n\n5-6 Bio (S)\n\n6-7 Chem (I)"}, {"batch": "11th-E3/Online", "pin": "1.10E+304", "branch": "red", "content": "4-5 Bio (S)\n\n5-6 Phy (Sb)"}, {"batch": "Parwaaz", "pin": "PRW101", "branch": "black", "content": "4-5 Math (Q)\n\n5-6 Geography (A)"}, {"batch": "10th - R1", "pin": "10R101", "branch": "red", "content": "4-5 Math (Z)"}, {"batch": "10th - R2", "pin": "10R202", "branch": "green", "content": "5-6 Chem (I)\n\n6-7 Eng (Sm)"}, {"batch": "10th - R3 & 5", "pin": "10R305", "branch": "red", "content": "6-7 Phy (Sb)"}, {"batch": "10th - R4", "pin": "10R404", "branch": "black", "content": "6-7 SST (A)\n\n7-8 Bio (S)"}, {"batch": "10th - R6", "pin": "10R606", "branch": "green", "content": "4-5 Chem (I)\n\n5-6 Math (Z)\n\n6-7 Bio (S)"}, {"batch": "10th - R7", "pin": "10R707", "branch": "red", "content": "6-7 Math (Q)"}, {"batch": "9th - R1", "pin": "9R101", "branch": "red", "content": "SUSPENDED"}, {"batch": "9th - R2", "pin": "9R202", "branch": "green", "content": "SUSPENDED"}, {"batch": "9th - R3", "pin": "9R303", "branch": "black", "content": "SUSPENDED"}, {"batch": "9th E4", "pin": "9E404", "branch": "red", "content": "6-7 Phy (R)\n\n7-8 Bio (Mt)"}, {"batch": "9th E3", "pin": "9.00E+303", "branch": "black", "content": "5-6 Math (Q)\n\n6-7 SST (H)"}, {"batch": "7th - R1", "pin": "7R101", "branch": "green", "content": "SUSPENDED"}, {"batch": "6th-E1/Online", "pin": "6.00E+101", "branch": "green", "content": "4-5 Math (M)\n\n5-6 Sci (Mt)"}, {"batch": "6th - E2", "pin": "6.00E+202", "branch": "red", "content": "4-5 Hindi (St)\n\n5-6 Math (M)"}, {"batch": "9th - E1", "pin": "9.00E+101", "branch": "red", "content": "4-5:30 Test"}, {"batch": "9th - E2", "pin": "9.00E+202", "branch": "green", "content": "4:30-6 Test"}, {"batch": "9th - E - Online", "pin": "9EO101", "branch": "green", "content": "6:10-7:10 Eng (U)\n\n7:10-8 Phy (R)"}, {"batch": "9th - c - Online", "pin": "SUHA01", "branch": "green", "content": "5 to 6 phy"}];
     const MASTER_PIN = "1234";
     const DEFAULT_WA_PHONE = "".replace(/\D/g, "");
+    const MONOGRAM = "DT";
+    const TITLE = "Duty Timetable";
     let activePin = "";
 
     function unlock() {
@@ -166,33 +168,172 @@
       document.getElementById("countMeta").textContent = `Showing ${visible.length} record(s)`;
     }
 
-    function formatVisibleTimetableText() {
-      const rows = getVisibleRows();
-      if (!rows.length) return "Duty Timetable: No records found.";
-
-      const cols = Object.keys(rows[0]).filter(c => !["pin", "phone", "whatsapp", "mobile"].includes(c));
-      const lines = rows.map((r, i) => {
-        const details = cols.map(c => `${c.toUpperCase()}: ${r[c] || ""}`).join(" | ");
-        return `${i + 1}. ${details}`;
-      });
-
-      const raw = [`Duty Timetable (${activePin})`, ...lines].join("\n");
-      return raw.slice(0, 1500);
+    function fitText(ctx, text, maxWidth) {
+      let s = String(text ?? "");
+      if (ctx.measureText(s).width <= maxWidth) return s;
+      while (s.length > 1 && ctx.measureText(s + "…").width > maxWidth) {
+        s = s.slice(0, -1);
+      }
+      return s + "…";
     }
 
-    function sendVisibleToWhatsApp() {
-      const msg = encodeURIComponent(formatVisibleTimetableText());
-      const url = DEFAULT_WA_PHONE
-        ? `https://wa.me/${DEFAULT_WA_PHONE}?text=${msg}`
-        : `https://wa.me/?text=${msg}`;
+    async function renderTimetableBlob() {
+      const rows = getVisibleRows();
+      const cols = (rows[0] ? Object.keys(rows[0]) : (DATA[0] ? Object.keys(DATA[0]) : ["status"]))
+        .filter(c => !["pin", "phone", "whatsapp", "mobile"].includes(c));
+      const activeCols = cols.length ? cols : ["status"];
 
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const branch = document.getElementById("branchFilter").value || "All Branches";
+      const q = (document.getElementById("searchInput").value || "").trim();
+      const nowText = new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+      const pad = 36;
+      const headerH = 120;
+      const colHeaderH = 46;
+      const rowH = 42;
+      const footerH = 44;
+      const visibleCount = Math.max(rows.length, 1);
+
+      const colW = 210;
+      const tableW = Math.max(760, activeCols.length * colW);
+      const width = tableW + pad * 2;
+      const height = pad + headerH + colHeaderH + visibleCount * rowH + footerH + pad;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+
+      // Background
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, width, height);
+
+      // Card container
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(pad - 8, pad - 8, width - (pad - 8) * 2, height - (pad - 8) * 2, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      // Monogram badge
+      const grad = ctx.createLinearGradient(pad, pad, pad + 56, pad + 56);
+      grad.addColorStop(0, "#38bdf8");
+      grad.addColorStop(1, "#0284c7");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, 56, 56, 14);
+      ctx.fill();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(MONOGRAM, pad + 28, pad + 29);
+
+      // Title & subtitle
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "700 28px system-ui, sans-serif";
+      ctx.fillText(TITLE, pad + 72, pad + 22);
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 15px system-ui, sans-serif";
+      const sub = `PIN: ${activePin || "-"}  •  Branch: ${branch}${q ? "  •  Search: " + q : ""}  •  ${rows.length} row(s)`;
+      ctx.fillText(fitText(ctx, sub, width - pad * 2 - 80), pad + 72, pad + 52);
+
+      const tableTop = pad + headerH;
+
+      // Table header row
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pad, tableTop, tableW, colHeaderH);
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "700 14px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      activeCols.forEach((c, idx) => {
+        const x = pad + idx * colW + 14;
+        ctx.fillText(fitText(ctx, c.toUpperCase(), colW - 24), x, tableTop + colHeaderH / 2);
+      });
+
+      // Data rows
+      if (!rows.length) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "500 16px system-ui, sans-serif";
+        ctx.fillText("No matching records", pad + 14, tableTop + colHeaderH + rowH / 2);
+      } else {
+        rows.forEach((r, rIdx) => {
+          const y = tableTop + colHeaderH + rIdx * rowH;
+          if (rIdx % 2 === 1) {
+            ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+            ctx.fillRect(pad, y, tableW, rowH);
+          }
+          ctx.strokeStyle = "#334155";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(pad, y + rowH);
+          ctx.lineTo(pad + tableW, y + rowH);
+          ctx.stroke();
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "500 15px system-ui, sans-serif";
+          activeCols.forEach((c, cIdx) => {
+            const x = pad + cIdx * colW + 14;
+            ctx.fillText(fitText(ctx, r[c] || "", colW - 24), x, y + rowH / 2);
+          });
+        });
+      }
+
+      // Footer
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "400 13px system-ui, sans-serif";
+      ctx.fillText(`Generated: ${nowText}`, pad, height - pad - 10);
+
+      return await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    }
+
+    async function sendVisibleToWhatsApp() {
+      const btn = document.getElementById("waShareBtn");
+      const oldLabel = btn.textContent;
+      btn.textContent = "Preparing Image...";
+      btn.disabled = true;
+
+      try {
+        const blob = await renderTimetableBlob();
+        if (!blob) throw new Error("Image render failed");
+
+        const file = new File([blob], "duty-timetable.png", { type: "image/png" });
+        const caption = `${TITLE} (PIN: ${activePin || "-"})`;
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: TITLE,
+            text: caption,
+            files: [file]
+          });
+          return;
+        }
+
+        // Fallback for desktop browsers: download PNG + open WhatsApp chat
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = dlUrl;
+        a.download = "duty-timetable.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 4000);
+
+        const waUrl = DEFAULT_WA_PHONE
+          ? `https://wa.me/${DEFAULT_WA_PHONE}?text=${encodeURIComponent(caption)}`
+          : `https://wa.me/?text=${encodeURIComponent(caption)}`;
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+      } catch (err) {
+        alert("Image share nahi ho paaya: " + (err && err.message ? err.message : err));
+      } finally {
+        btn.textContent = oldLabel;
+        btn.disabled = false;
+      }
     }
   </script>
 </body>
